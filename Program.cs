@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 
 
 namespace PARP_LR5_CSharp
@@ -12,51 +14,14 @@ namespace PARP_LR5_CSharp
     internal class Program
     {
         const int KEY_LEN = 15;
-        const int BLOCK_SIZE = 200000;
-        const int CHUNK = 1000;
+        const int BLOCK_SIZE = 200000;  // keys of find.txt in memory at the same time
+        const int CHUNK = 1000;         // keys that a thread takes at once
         const int REPEAT_COUNT = 5;
+        const int KEYS_COUNT = 500000;
+        const int FIND_COUNT = 500000;
         const string ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
-        static Random Rnd = new Random();
-        static double SearchTime = 0;
-
-
-
-        // "Параллелизм150903_u.pdf", p. 58
-        static double GetMinTime(Action f, int Count = REPEAT_COUNT)
-        {
-            double Min = 1.0e9;
-            for (int i = 0; i < Count; i++)
-            {
-                Stopwatch Watch = Stopwatch.StartNew();
-                f();
-                Watch.Stop();
-                double Dif = Watch.Elapsed.TotalSeconds;
-                if (Min > Dif)
-                {
-                    Min = Dif;
-                }
-            }
-            return Min;
-        }
-
-        static bool CompareFiles(string Name1, string Name2)
-        {
-            byte[] Bytes1 = File.ReadAllBytes(Name1);
-            byte[] Bytes2 = File.ReadAllBytes(Name2);
-            if (Bytes1.Length != Bytes2.Length)
-            {
-                return false;
-            }
-            for (int i = 0; i < Bytes1.Length; i++)
-            {
-                if (Bytes1[i] != Bytes2[i])
-                {
-                    return false;
-                }
-            }
-            return true;
-        }
+        static readonly Random Rnd = new Random();
 
 
 
@@ -111,39 +76,18 @@ namespace PARP_LR5_CSharp
             }
         }
 
-        // "Лр-5.pdf", p. 3-4
-        static void WriteExampleFiles()
+        static void PrepareFiles()
         {
-            string[] Keys = {
-                "123456789012345", "AABBCCDDEEFFGGH", "MMNNNNNNNNNNNNN", "MMNNNNNNNNNNNNO",
-                "NNNNNNNNNN12345", "NNNNNNNNNN12346", "This is a key22", "aabbCCDDEEFFGGh",
-                "mMNNNNNNNNNNNNN", "not the lastkey" };
-            string[] Find = {
-                "MMNNNNNNNNNNNNN", "NOT the lastkey", "mMNNNNNNNNNNNNN",
-                "AABBCCDDEEFFGGH", "AABBCCDDEEFFGG0" };
-
-            File.WriteAllText("example_keys.txt", "10\n" + string.Join("\n", Keys) + "\n", Encoding.ASCII);
-            File.WriteAllText("example_find.txt", string.Join("\n", Find) + "\n", Encoding.ASCII);
-        }
-
-        static void TestTask1(int n, int m)
-        {
-            if (File.Exists("keys.txt") && File.Exists("find.txt"))
+            if (File.Exists("keys.txt") && File.Exists("find.txt")
+                && File.ReadLines("keys.txt").First() == KEYS_COUNT.ToString())
             {
-                Console.WriteLine("keys.txt, find.txt - existing files");
-            }
-            else
-            {
-                string[] Keys = null;
-                double TimeKeys = GetMinTime(() => Keys = GenerateKeysFile("keys.txt", n), 1);
-                double TimeFind = GetMinTime(() => GenerateSearchFile("find.txt", m, Keys), 1);
-
-                Console.WriteLine("keys.txt:  " + Keys.Length + " keys,    time = " + (TimeKeys * 1000).ToString("F4") + " ms");
-                Console.WriteLine("find.txt:  " + m + " keys,    time = " + (TimeFind * 1000).ToString("F4") + " ms");
+                Console.WriteLine("\nkeys.txt, find.txt - existing files");
+                return;
             }
 
-            WriteExampleFiles();
-            Console.WriteLine("example_keys.txt, example_find.txt - data from the task");
+            string[] Keys = GenerateKeysFile("keys.txt", KEYS_COUNT);
+            GenerateSearchFile("find.txt", FIND_COUNT, Keys);
+            Console.WriteLine("\nkeys.txt, find.txt - new files");
         }
 
 
@@ -221,106 +165,70 @@ namespace PARP_LR5_CSharp
             return -1;
         }
 
-        static int SearchSequential(string[] Keys, string FindName, string OutName)
+        // One block of find.txt: the index of Block[i] in Keys (or -1) is written to Res[i]
+        class SearchData
         {
-            string[] Block = new string[BLOCK_SIZE];
-            int[] Res = new int[BLOCK_SIZE];
+            public string[] Keys;
+            public string[] Block;
+            public int[] Res;
+            public int Count;
+        }
+
+        static int SearchRange(SearchData Data, int Begin, int End)
+        {
             int Found = 0;
-            SearchTime = 0;
-
-            using (StreamReader Reader = new StreamReader(FindName, Encoding.ASCII))
-            using (StreamWriter Writer = new StreamWriter(OutName, false, Encoding.ASCII))
+            for (int i = Begin; i < End; i++)
             {
-                int Count;
-                while ((Count = ReadBlock(Reader, Block)) > 0)
+                Data.Res[i] = BinarySearch(Data.Keys, Data.Block[i]);
+                if (Data.Res[i] >= 0)
                 {
-                    Stopwatch Watch = Stopwatch.StartNew();
-                    for (int i = 0; i < Count; i++)
-                    {
-                        Res[i] = BinarySearch(Keys, Block[i]);
-                        if (Res[i] >= 0)
-                        {
-                            Found++;
-                        }
-                    }
-                    Watch.Stop();
-                    SearchTime += Watch.Elapsed.TotalSeconds;
-
-                    WriteBlock(Writer, Block, Res, Count);
+                    Found++;
                 }
             }
             return Found;
         }
 
-        static void TestTask2(string[] Keys, out double TimeSeq, out double TimeSeqSearch)
+        static int SearchChunk(SearchData Data, int Begin)
         {
-            string[] ExampleKeys = LoadKeys("example_keys.txt");
-            SearchSequential(ExampleKeys, "example_find.txt", "example_result.txt");
+            return SearchRange(Data, Begin, Math.Min(Begin + CHUNK, Data.Count));
+        }
 
-            Console.WriteLine("example_result.txt:");
-            foreach (string Line in File.ReadAllLines("example_result.txt"))
-            {
-                Console.WriteLine("   " + Line);
-            }
+        delegate int SearchFunction(SearchData Data, int Threads);
 
-            int Found = 0;
-            double MinSearch = 1.0e9;
-            TimeSeq = GetMinTime(() =>
-            {
-                Found = SearchSequential(Keys, "find.txt", "result_seq.txt");
-                if (MinSearch > SearchTime)
-                {
-                    MinSearch = SearchTime;
-                }
-            });
-            TimeSeqSearch = MinSearch;
-
-            Console.WriteLine("\nsequential:  found = " + Found
-                + "   total = " + (TimeSeq * 1000).ToString("F4") + " ms"
-                + "   search = " + (TimeSeqSearch * 1000).ToString("F4") + " ms");
+        static int SearchSequential(SearchData Data, int Threads)
+        {
+            return SearchRange(Data, 0, Data.Count);
         }
 
 
 
-        // Task 3 -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
-        static string[] SharedKeys;
-        static string[] SharedBlock;
-        static int[] SharedRes;
-        static int SharedCount;
+        // Task 3 (threads) -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
         static int NextIndex = 0;
         static int FoundCount = 0;
         static readonly object Locker = new object();
 
         // "Параллелизм150903_u.pdf", p. 150, 279
         // https://learn.microsoft.com/en-us/dotnet/api/system.threading.interlocked.add
-        static void SearchThreadInterlocked()
+        static void ThreadInterlocked(SearchData Data)
         {
             int LocalFound = 0;
             while (true)
             {
                 int Begin = Interlocked.Add(ref NextIndex, CHUNK) - CHUNK;
-                if (Begin >= SharedCount)
+                if (Begin >= Data.Count)
                 {
                     break;
                 }
-                int End = Math.Min(Begin + CHUNK, SharedCount);
-
-                for (int i = Begin; i < End; i++)
-                {
-                    SharedRes[i] = BinarySearch(SharedKeys, SharedBlock[i]);
-                    if (SharedRes[i] >= 0)
-                    {
-                        LocalFound++;
-                    }
-                }
+                LocalFound += SearchChunk(Data, Begin);
             }
             Interlocked.Add(ref FoundCount, LocalFound);
         }
 
         // "Параллелизм150903_u.pdf", p. 150, 279, 291
         // https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/lock
-        static void SearchThreadLock()
+        static void ThreadLock(SearchData Data)
         {
+            int LocalFound = 0;
             while (true)
             {
                 int Begin;
@@ -330,143 +238,229 @@ namespace PARP_LR5_CSharp
                     NextIndex += CHUNK;
                 }
 
-                if (Begin >= SharedCount)
+                if (Begin >= Data.Count)
                 {
                     break;
                 }
-                int End = Math.Min(Begin + CHUNK, SharedCount);
+                LocalFound += SearchChunk(Data, Begin);
+            }
 
-                int LocalFound = 0;
-                for (int i = Begin; i < End; i++)
-                {
-                    SharedRes[i] = BinarySearch(SharedKeys, SharedBlock[i]);
-                    if (SharedRes[i] >= 0)
-                    {
-                        LocalFound++;
-                    }
-                }
-
-                lock (Locker)
-                {
-                    FoundCount += LocalFound;
-                }
+            lock (Locker)
+            {
+                FoundCount += LocalFound;
             }
         }
 
         // "Параллелизм150903_u.pdf", p. 151, 247-249
         // https://learn.microsoft.com/en-us/dotnet/api/system.threading.thread
-        static int SearchThreads(string[] Keys, string FindName, string OutName, int Threads, ThreadStart ThreadFun)
+        static int RunThreads(SearchData Data, int Threads, Action<SearchData> ThreadFun)
         {
-            SharedKeys = Keys;
-            SharedBlock = new string[BLOCK_SIZE];
-            SharedRes = new int[BLOCK_SIZE];
+            Thread[] hThread = new Thread[Threads - 1];
+            NextIndex = 0;
             FoundCount = 0;
-            SearchTime = 0;
-            Thread[] hThread = new Thread[Threads];
 
-            using (StreamReader Reader = new StreamReader(FindName, Encoding.ASCII))
-            using (StreamWriter Writer = new StreamWriter(OutName, false, Encoding.ASCII))
+            for (int i = 0; i < hThread.Length; i++)
             {
-                while ((SharedCount = ReadBlock(Reader, SharedBlock)) > 0)
-                {
-                    Stopwatch Watch = Stopwatch.StartNew();
-                    NextIndex = 0;
+                hThread[i] = new Thread(() => ThreadFun(Data));
+                hThread[i].Start();
+            }
+            ThreadFun(Data);
 
-                    for (int i = 0; i < Threads - 1; i++)
-                    {
-                        hThread[i] = new Thread(ThreadFun);
-                        hThread[i].Start();
-                    }
-                    ThreadFun();
-                    for (int i = 0; i < Threads - 1; i++)
-                    {
-                        hThread[i].Join();
-                    }
-                    Watch.Stop();
-                    SearchTime += Watch.Elapsed.TotalSeconds;
-
-                    WriteBlock(Writer, SharedBlock, SharedRes, SharedCount);
-                }
+            foreach (Thread Thread in hThread)
+            {
+                Thread.Join();
             }
             return FoundCount;
         }
 
-        // "Параллелизм150903_u.pdf", p. 46-47
-        static void PrintParallel(string Name, int Threads, int Found, double Time, double TimeSearch,
-            double TimeSeq, double TimeSeqSearch, bool Same)
+        static int SearchInterlocked(SearchData Data, int Threads)
         {
-
-            double Sp = TimeSeq / Time;
-            double SpSearch = TimeSeqSearch / TimeSearch;
-            Console.WriteLine(Name + " p = " + Threads
-                + "   found = " + Found
-                + "   total = " + (Time * 1000).ToString("F4") + " ms"
-                + "   search = " + (TimeSearch * 1000).ToString("F4") + " ms"
-                + "   Sp = " + Sp.ToString("F4")
-                + "   Sp(search) = " + SpSearch.ToString("F4")
-                + "   Ep(search) = " + (SpSearch / Threads).ToString("F4")
-                + "   " + (Same ? "OK" : "MISMATCH"));
+            return RunThreads(Data, Threads, ThreadInterlocked);
         }
 
-        static void TestTask3(string[] Keys, double TimeSeq, double TimeSeqSearch)
+        static int SearchLock(SearchData Data, int Threads)
         {
-            // https://learn.microsoft.com/en-us/dotnet/api/system.environment.processorcount
-            int Cores = Environment.ProcessorCount;
-            Console.WriteLine("number of processors: " + Cores + "\n");
+            return RunThreads(Data, Threads, ThreadLock);
+        }
 
-            List<int> ThreadsList = new List<int>();
-            for (int Threads = 1; Threads < Cores; Threads *= 2)
+
+
+        // Task 4 (TPL) -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
+        // https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/how-to-write-a-parallel-for-loop-with-thread-local-variables
+        static int SearchParallelFor(SearchData Data, int Threads)
+        {
+            int Found = 0;
+            int Chunks = (Data.Count + CHUNK - 1) / CHUNK;
+            ParallelOptions Options = new ParallelOptions { MaxDegreeOfParallelism = Threads };
+
+            Parallel.For(0, Chunks, Options,
+                () => 0,
+                (Chunk, State, LocalFound) => LocalFound + SearchChunk(Data, Chunk * CHUNK),
+                LocalFound => Interlocked.Add(ref Found, LocalFound));
+
+            return Found;
+        }
+
+        // https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/task-based-asynchronous-programming
+        static int SearchTasks(SearchData Data, int Threads)
+        {
+            int Next = 0;
+            Task<int>[] Tasks = new Task<int>[Threads];
+
+            for (int i = 0; i < Threads; i++)
             {
-                ThreadsList.Add(Threads);
-            }
-            ThreadsList.Add(Cores);
-
-            string[] Names = { "Interlocked:     ", "lock:            " };
-            ThreadStart[] Functions = { SearchThreadInterlocked, SearchThreadLock };
-
-            for (int v = 0; v < 2; v++)
-            {
-                foreach (int Threads in ThreadsList)
+                Tasks[i] = Task.Run(() =>
                 {
-                    int Found = 0;
-                    double TimeSearch = 1.0e9;
-                    double Time = GetMinTime(() =>
+                    int LocalFound = 0;
+                    while (true)
                     {
-                        Found = SearchThreads(Keys, "find.txt", "result_thr.txt", Threads, Functions[v]);
-                        if (TimeSearch > SearchTime)
+                        int Begin = Interlocked.Add(ref Next, CHUNK) - CHUNK;
+                        if (Begin >= Data.Count)
                         {
-                            TimeSearch = SearchTime;
+                            return LocalFound;
                         }
-                    });
-                    bool Same = CompareFiles("result_seq.txt", "result_thr.txt");
-                    PrintParallel(Names[v], Threads, Found, Time, TimeSearch, TimeSeq, TimeSeqSearch, Same);
-                }
-                Console.WriteLine();
+                        LocalFound += SearchChunk(Data, Begin);
+                    }
+                });
             }
+            Task.WaitAll(Tasks);
+
+            return Tasks.Sum(Task => Task.Result);
         }
 
 
+
+        // Measurements -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
+        static readonly (string Name, SearchFunction Search)[] PARALLEL = {
+            ("Thread Interlocked", SearchInterlocked),
+            ("Thread lock", SearchLock),
+            ("TPL Parallel.For", SearchParallelFor),
+            ("TPL Task", SearchTasks) };
+
+        struct Measurement
+        {
+            public int Count;
+            public int Found;
+            public double Total;   // read + search + write, ms
+            public double Search;  // search only, ms
+        }
+
+        static Measurement SearchFile(string[] Keys, string FindName, string OutName, SearchFunction Search, int Threads)
+        {
+            Measurement Result = new Measurement();
+            Stopwatch TotalWatch = Stopwatch.StartNew();
+            Stopwatch SearchWatch = new Stopwatch();
+            SearchData Data = new SearchData { Keys = Keys, Block = new string[BLOCK_SIZE], Res = new int[BLOCK_SIZE] };
+
+            using (StreamReader Reader = new StreamReader(FindName, Encoding.ASCII))
+            using (StreamWriter Writer = new StreamWriter(OutName, false, Encoding.ASCII))
+            {
+                while ((Data.Count = ReadBlock(Reader, Data.Block)) > 0)
+                {
+                    SearchWatch.Start();
+                    Result.Found += Search(Data, Threads);
+                    SearchWatch.Stop();
+
+                    Result.Count += Data.Count;
+                    WriteBlock(Writer, Data.Block, Data.Res, Data.Count);
+                }
+            }
+
+            Result.Total = TotalWatch.Elapsed.TotalMilliseconds;
+            Result.Search = SearchWatch.Elapsed.TotalMilliseconds;
+            return Result;
+        }
+
+        // "Параллелизм150903_u.pdf", p. 58
+        static Measurement Measure(string[] Keys, string OutName, SearchFunction Search, int Threads)
+        {
+            Measurement Best = SearchFile(Keys, "find.txt", OutName, Search, Threads);
+            for (int i = 1; i < REPEAT_COUNT; i++)
+            {
+                Measurement Current = SearchFile(Keys, "find.txt", OutName, Search, Threads);
+                Best.Total = Math.Min(Best.Total, Current.Total);
+                Best.Search = Math.Min(Best.Search, Current.Search);
+            }
+            return Best;
+        }
+
+        static bool CompareFiles(string Name1, string Name2)
+        {
+            return File.ReadAllBytes(Name1).AsSpan().SequenceEqual(File.ReadAllBytes(Name2));
+        }
+
+
+
+        // Output -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
+        static void PrintTitle(string Title)
+        {
+            Console.WriteLine("\n\n=== " + Title + " " + new string('=', 90 - Title.Length) + "\n");
+        }
+
+        static void PrintHeader()
+        {
+            Console.WriteLine($"{"Version",-19}|{"Total, ms",11}{"Speedup",10} |{"Search, ms",12}{"Speedup",10} | Check");
+            Console.WriteLine(new string('-', 77));
+        }
+
+        // "Параллелизм150903_u.pdf", p. 46-47
+        static void PrintRow(string Name, Measurement Seq, Measurement M, bool Same)
+        {
+            Console.WriteLine($"{Name,-19}|{M.Total,11:F1}{Seq.Total / M.Total,9:F2}x |"
+                + $"{M.Search,12:F1}{Seq.Search / M.Search,9:F2}x | {(Same ? "OK" : "MISMATCH")}");
+        }
+
+
+
+        // Tests -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
+        // "Лр-5.pdf", p. 3-4
+        static void TestExample()
+        {
+            string[] Keys = {
+                "123456789012345", "AABBCCDDEEFFGGH", "MMNNNNNNNNNNNNN", "MMNNNNNNNNNNNNO",
+                "NNNNNNNNNN12345", "NNNNNNNNNN12346", "This is a key22", "aabbCCDDEEFFGGh",
+                "mMNNNNNNNNNNNNN", "not the lastkey" };
+            string[] Find = {
+                "MMNNNNNNNNNNNNN", "NOT the lastkey", "mMNNNNNNNNNNNNN",
+                "AABBCCDDEEFFGGH", "AABBCCDDEEFFGG0" };
+
+            File.WriteAllText("example_keys.txt", "10\n" + string.Join("\n", Keys) + "\n", Encoding.ASCII);
+            File.WriteAllText("example_find.txt", string.Join("\n", Find) + "\n", Encoding.ASCII);
+
+            SearchFile(LoadKeys("example_keys.txt"), "example_find.txt", "example_result.txt", SearchSequential, 1);
+
+            PrintTitle("Example from the task (example_result.txt)");
+            Console.Write(File.ReadAllText("example_result.txt"));
+        }
+
+        static void TestVersions()
+        {
+            PrepareFiles();
+            string[] Keys = LoadKeys("keys.txt");
+            Measurement Seq = Measure(Keys, "result_seq.txt", SearchSequential, 1);
+
+            double FindMb = new FileInfo("find.txt").Length / (1024.0 * 1024.0);
+            PrintTitle($"{Keys.Length} keys in keys.txt, {Seq.Count} keys in find.txt ({FindMb:F1} MB), {Seq.Found} found");
+            PrintHeader();
+            PrintRow("Sequential", Seq, Seq, true);
+
+            foreach ((string Name, SearchFunction Search) in PARALLEL)
+            {
+                // https://learn.microsoft.com/en-us/dotnet/api/system.environment.processorcount
+                Measurement M = Measure(Keys, "result_par.txt", Search, Environment.ProcessorCount);
+                bool Same = M.Found == Seq.Found && CompareFiles("result_seq.txt", "result_par.txt");
+                PrintRow(Name, Seq, M, Same);
+            }
+        }
 
         static void Main(string[] args)
         {
             CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-            const string separator = "-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=";
-            const int n = 1000000;
-            const int m = 2000000;
 
-            Console.WriteLine("Task 1 " + separator);
-            TestTask1(n, m);
+            TestExample();
+            TestVersions();
 
-            string[] Keys = null;
-            double TimeLoad = GetMinTime(() => Keys = LoadKeys("keys.txt"), 1);
-            Console.WriteLine("load keys.txt: " + (TimeLoad * 1000).ToString("F4") + " ms");
-
-            Console.WriteLine("\nTask 2 " + separator);
-            TestTask2(Keys, out double TimeSeq, out double TimeSeqSearch);
-
-            Console.WriteLine("\nTask 3 " + separator);
-            TestTask3(Keys, TimeSeq, TimeSeqSearch);
-
+            Console.WriteLine("\nPress any key to continue . . .");
             Console.ReadKey();
         }
     }
