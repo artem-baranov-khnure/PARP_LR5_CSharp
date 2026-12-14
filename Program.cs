@@ -25,7 +25,7 @@ namespace PARP_LR5_CSharp
 
 
 
-        // Task 1 -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
+        // File generation -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
         static string RandomKey()
         {
             char[] Key = new char[KEY_LEN];
@@ -92,7 +92,7 @@ namespace PARP_LR5_CSharp
 
 
 
-        // Task 2 -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
+        // Sequential search -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
         static string[] LoadKeys(string Name)
         {
             using (StreamReader Reader = new StreamReader(Name, Encoding.ASCII))
@@ -202,7 +202,7 @@ namespace PARP_LR5_CSharp
 
 
 
-        // Task 3 (threads) -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
+        // Threads -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
         static int NextIndex = 0;
         static int FoundCount = 0;
         static readonly object Locker = new object();
@@ -285,7 +285,7 @@ namespace PARP_LR5_CSharp
 
 
 
-        // Task 4 (TPL) -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
+        // TPL -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
         // https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/how-to-write-a-parallel-for-loop-with-thread-local-variables
         static int SearchParallelFor(SearchData Data, int Threads)
         {
