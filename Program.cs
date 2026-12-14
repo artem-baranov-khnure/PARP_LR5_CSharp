@@ -339,6 +339,7 @@ namespace PARP_LR5_CSharp
 
         struct Measurement
         {
+            public int Threads;
             public int Count;
             public int Found;
             public double Total;   // read + search + write, ms
@@ -347,7 +348,7 @@ namespace PARP_LR5_CSharp
 
         static Measurement SearchFile(string[] Keys, string FindName, string OutName, SearchFunction Search, int Threads)
         {
-            Measurement Result = new Measurement();
+            Measurement Result = new Measurement { Threads = Threads };
             Stopwatch TotalWatch = Stopwatch.StartNew();
             Stopwatch SearchWatch = new Stopwatch();
             SearchData Data = new SearchData { Keys = Keys, Block = new string[BLOCK_SIZE], Res = new int[BLOCK_SIZE] };
@@ -399,15 +400,30 @@ namespace PARP_LR5_CSharp
 
         static void PrintHeader()
         {
-            Console.WriteLine($"{"Version",-19}|{"Total, ms",11}{"Speedup",10} |{"Search, ms",12}{"Speedup",10} | Check");
-            Console.WriteLine(new string('-', 77));
+            string Columns = $"{"Time, ms",9}{"Speedup",9}{"Efficiency",12}{"Cost, ms",10}";
+
+            Console.WriteLine("Logical processors: " + Environment.ProcessorCount + "\n");
+            Console.WriteLine($"{"",-18}|{"",8} |{"     Total (read + search + write)",-40} |{"              Search only",-40} |");
+            Console.WriteLine($"{"Version",-18}|{"Threads",8} |{Columns} |{Columns} | Check");
+            Console.WriteLine(new string('-', 119));
         }
 
         // "Параллелизм150903_u.pdf", p. 46-47
+        static string FormatIndicators(double SeqTime, double Time, int Threads)
+        {
+            double Speedup = SeqTime / Time;
+            double Efficiency = Speedup / Threads;
+            double Cost = Threads * Time;
+
+            return $"{Time,9:F1}{Speedup,8:F2}x{Efficiency * 100,11:F1}%{Cost,10:F1}";
+        }
+
         static void PrintRow(string Name, Measurement Seq, Measurement M, bool Same)
         {
-            Console.WriteLine($"{Name,-19}|{M.Total,11:F1}{Seq.Total / M.Total,9:F2}x |"
-                + $"{M.Search,12:F1}{Seq.Search / M.Search,9:F2}x | {(Same ? "OK" : "MISMATCH")}");
+            Console.WriteLine($"{Name,-18}|{M.Threads,8} |"
+                + FormatIndicators(Seq.Total, M.Total, M.Threads) + " |"
+                + FormatIndicators(Seq.Search, M.Search, M.Threads) + " | "
+                + (Same ? "OK" : "MISMATCH"));
         }
 
 
