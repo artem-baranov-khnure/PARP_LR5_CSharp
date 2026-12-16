@@ -14,8 +14,8 @@ namespace PARP_LR5_CSharp
     internal class Program
     {
         const int KEY_LEN = 15;
-        const int BLOCK_SIZE = 200000;  // keys of find.txt in memory at the same time
-        const int CHUNK = 1000;         // keys that a thread takes at once
+        const int BLOCK_SIZE = 200000;
+        const int CHUNK = 1000;
         const int REPEAT_COUNT = 5;
         const int KEYS_COUNT = 500000;
         const int FIND_COUNT = 500000;
@@ -25,7 +25,7 @@ namespace PARP_LR5_CSharp
 
 
 
-        // File generation -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+        //-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
         static string RandomKey()
         {
             char[] Key = new char[KEY_LEN];
@@ -92,7 +92,7 @@ namespace PARP_LR5_CSharp
 
 
 
-        // Sequential search -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+        //-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
         static string[] LoadKeys(string Name)
         {
             using (StreamReader Reader = new StreamReader(Name, Encoding.ASCII))
@@ -165,7 +165,7 @@ namespace PARP_LR5_CSharp
             return -1;
         }
 
-        // One block of find.txt: the index of Block[i] in Keys (or -1) is written to Res[i]
+        //-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
         class SearchData
         {
             public string[] Keys;
@@ -202,7 +202,7 @@ namespace PARP_LR5_CSharp
 
 
 
-        // Threads -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+        //-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
         static int NextIndex = 0;
         static int FoundCount = 0;
         static readonly object Locker = new object();
@@ -285,7 +285,7 @@ namespace PARP_LR5_CSharp
 
 
 
-        // TPL -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+        //-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
         // https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/how-to-write-a-parallel-for-loop-with-thread-local-variables
         static int SearchParallelFor(SearchData Data, int Threads)
         {
@@ -330,7 +330,7 @@ namespace PARP_LR5_CSharp
 
 
 
-        // Measurements -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
+        //-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
         static readonly (string Name, SearchFunction Search)[] PARALLEL = {
             ("Thread Interlocked", SearchInterlocked),
             ("Thread lock", SearchLock),
@@ -342,8 +342,8 @@ namespace PARP_LR5_CSharp
             public int Threads;
             public int Count;
             public int Found;
-            public double Total;   // read + search + write, ms
-            public double Search;  // search only, ms
+            public double Total;
+            public double Search;
         }
 
         static Measurement SearchFile(string[] Keys, string FindName, string OutName, SearchFunction Search, int Threads)
